@@ -77,6 +77,17 @@ class ErrorTestCase(common.TestCase):
         self.assertEqual(parser.drift_fixes, 2)
         self.assertEqual(parser.cache_errors, 1)
         self.assertEqual(parser.skips, 0)
+        self.assertEqual(parser.suspicious, set())
+
+    def testOnlySkipsMarkSuspiciousPositions(self):
+        parser = cdparanoia.ProgressParser(start=100, stop=200)
+        words_per_frame = 2 * 588
+        for callback in ('skip', 'transport error', 'dropped', 'duped'):
+            parser.parse('##: 10 [%s] @ %d' %
+                         (callback, 150 * words_per_frame))
+        self.assertEqual(parser.skips, 1)
+        self.assertEqual(parser.transport_errors, 1)
+        self.assertEqual(parser.drift_fixes, 2)
         self.assertEqual(parser.suspicious, {50})
 
     def testSuspiciousFramesIncludeOffsetBoundarySectors(self):

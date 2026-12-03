@@ -138,22 +138,23 @@ class ProgressParser:
                     self.transport_errors += 1
                 else:
                     self.drift_fixes += 1
-                frame = int(m.group('offset')) // common.WORDS_PER_FRAME
-                first = self.start + self._sector_offset
-                last = self.stop + self._sector_offset
-                if self._sample_offset:
-                    last += 1
-                if first <= frame <= last:
-                    # Fractional offsets make an adjacent sector contribute
-                    # samples to this track's boundary frames.
-                    output_frame = frame - self._sector_offset
-                    frames = [output_frame]
+                if function == 'skip':
+                    frame = int(m.group('offset')) // common.WORDS_PER_FRAME
+                    first = self.start + self._sector_offset
+                    last = self.stop + self._sector_offset
                     if self._sample_offset:
-                        frames.append(output_frame - 1)
-                    for output_frame in frames:
-                        output_frame = min(max(output_frame, self.start),
-                                           self.stop)
-                        self.suspicious.add(output_frame - self.start)
+                        last += 1
+                    if first <= frame <= last:
+                        # Fractional offsets make an adjacent sector
+                        # contribute samples to this track's boundary frames.
+                        output_frame = frame - self._sector_offset
+                        frames = [output_frame]
+                        if self._sample_offset:
+                            frames.append(output_frame - 1)
+                        for output_frame in frames:
+                            output_frame = min(max(output_frame, self.start),
+                                               self.stop)
+                            self.suspicious.add(output_frame - self.start)
 
         m = _ERROR_RE.search(line)
         if m:
