@@ -619,6 +619,8 @@ class Program:
         trackResult.copycrc = t.copychecksum
         trackResult.peak = t.peak
         trackResult.quality = t.quality
+        trackResult.hasErrors = t.hasErrors
+        trackResult.suspiciousFrames = t.suspicious
         trackResult.testspeed = t.testspeed
         trackResult.copyspeed = t.copyspeed
         # we want rerips to add cumulatively to the time
