@@ -67,6 +67,12 @@ _PROGRESS_RE = re.compile(r"""
     (?P<offset>\d+)               # offset in words (2-byte one channel value)
 """, re.VERBOSE)
 
+# offsets of error callbacks can be negative (e.g. lead-in reads)
+_CALLBACK_ERROR_RE = re.compile(
+    r"^##: \d+ \[(?P<function>skip|transport error|dropped|duped|"
+    r"cache error)\] @ "
+    r"(?P<offset>-?\d+)")
+
 _ERROR_RE = re.compile("^scsi_read error:")
 
 # from reading cdparanoia source code, it looks like offset is reported in
@@ -77,11 +83,16 @@ class ProgressParser:
     read = 0  # last [read] frame
     wrote = 0  # last [wrote] frame
     errors = 0  # count of number of scsi errors
+    skips = 0  # sectors cdparanoia gave up on; data may be less reliable
+    transport_errors = 0  # read errors reported by the transport layer
+    drift_fixes = 0  # dropped/duplicated samples cdparanoia compensated for
+    cache_errors = 0  # drive cache modelling failures
+    suspicious = None  # frames (relative to start) where problems were seen
     _nframes = None  # number of frames read on each [read]
     _firstFrames = None  # number of frames read on first [read]
     reads = 0  # total number of reads
 
-    def __init__(self, start, stop):
+    def __init__(self, start, stop, offset=0):
         """
         Init ProgressParser.
 
@@ -89,14 +100,19 @@ class ProgressParser:
         :type start: int
         :param stop: last frame to rip (inclusive)
         :type stop: int
+        :param offset: cdparanoia sample offset
+        :type offset: int
         """
         self.start = start
         self.stop = stop
+        self._sector_offset, self._sample_offset = divmod(
+            offset, common.SAMPLES_PER_FRAME)
 
         # FIXME: privatize
         self.read = start
 
         self._reads = {}  # read count for each sector
+        self.suspicious = set()
 
     def parse(self, line):
         """Parse a line."""
@@ -109,6 +125,36 @@ class ProgressParser:
                 self._parse_read(wordOffset)
             elif function == 'wrote':
                 self._parse_wrote(wordOffset)
+
+        m = _CALLBACK_ERROR_RE.search(line)
+        if m:
+            function = m.group('function')
+            if function == 'cache error':
+                self.cache_errors += 1
+            else:
+                if function == 'skip':
+                    self.skips += 1
+                elif function == 'transport error':
+                    self.transport_errors += 1
+                else:
+                    self.drift_fixes += 1
+                if function == 'skip':
+                    frame = int(m.group('offset')) // common.WORDS_PER_FRAME
+                    first = self.start + self._sector_offset
+                    last = self.stop + self._sector_offset
+                    if self._sample_offset:
+                        last += 1
+                    if first <= frame <= last:
+                        # Fractional offsets make an adjacent sector
+                        # contribute samples to this track's boundary frames.
+                        output_frame = frame - self._sector_offset
+                        frames = [output_frame]
+                        if self._sample_offset:
+                            frames.append(output_frame - 1)
+                        for output_frame in frames:
+                            output_frame = min(max(output_frame, self.start),
+                                               self.stop)
+                            self.suspicious.add(output_frame - self.start)
 
         m = _ERROR_RE.search(line)
         if m:
@@ -203,6 +249,8 @@ class ReadTrackTask(task.Task):
 
     description = "Reading track"
     quality = None  # set at end of reading
+    skips = 0  # set at end of reading
+    suspicious = ()  # set at end of reading
     speed = None
     duration = None  # in seconds
 
@@ -237,7 +285,7 @@ class ReadTrackTask(task.Task):
         self._start = start
         self._stop = stop
         self._offset = offset
-        self._parser = ProgressParser(start, stop)
+        self._parser = ProgressParser(start, stop, offset)
         self._device = device
         self._start_time = None
         self._overread = overread
@@ -397,6 +445,22 @@ class ReadTrackTask(task.Task):
                 logger.warning('exit code %r', self._popen.returncode)
                 self.exception = ReturnCodeError(self._popen.returncode)
 
+        if self._parser.skips:
+            logger.warning('cdparanoia skipped %d read(s): the rip may be '
+                           'lossy', self._parser.skips)
+        if self._parser.drift_fixes:
+            logger.warning('cdparanoia fixed %d dropped/duplicated '
+                           'sample(s)', self._parser.drift_fixes)
+        if self._parser.cache_errors:
+            logger.warning('cdparanoia reported %d cache error(s): the '
+                           'drive cache may not be modelled correctly',
+                           self._parser.cache_errors)
+
+        self.skips = self._parser.skips
+        self.drift_fixes = self._parser.drift_fixes
+        self.cache_errors = self._parser.cache_errors
+        self.transport_errors = self._parser.transport_errors
+        self.suspicious = sorted(self._parser.suspicious)
         self.quality = self._parser.getTrackQuality()
         self.duration = end_time - self._start_time
         self.speed = (offsetLength / 75.0) / self.duration
@@ -431,6 +495,8 @@ class ReadVerifyTrackTask(task.MultiSeparateTask):
     copychecksum = None
     peak = None
     quality = None
+    hasErrors = False
+    suspicious = ()
     testspeed = None
     copyspeed = None
     testduration = None
@@ -518,6 +584,13 @@ class ReadVerifyTrackTask(task.MultiSeparateTask):
         # FIXME: maybe this kind of try-wrapping to make sure
         # we chain up should be handled by a parent class function ?
         try:
+            # keep the error details even if the rip failed, so that they
+            # can be reported for tracks that end up being skipped
+            reads = (self.tasks[0], self.tasks[2])
+            self.suspicious = sorted(set(reads[0].suspicious or ()) |
+                                     set(reads[1].suspicious or ()))
+            # skips can mean lost data; transport errors are retried
+            self.hasErrors = any(t.skips for t in reads)
             if not self.exception:
                 self.quality = max(self.tasks[0].quality,
                                    self.tasks[2].quality)

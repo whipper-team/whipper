@@ -39,6 +39,9 @@ class TrackResult:
     AR = None
     classVersion = 3
     skipped = False
+    hasErrors = False  # cdparanoia gave up on some reads; data may be lost
+    # frames (relative to track start) where errors were seen
+    suspiciousFrames = ()
 
     def __init__(self):
         """
