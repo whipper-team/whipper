@@ -608,7 +608,12 @@ class Program:
                                            what=what,
                                            coverArtPath=coverArtPath)
 
-        runner.run(t)
+        try:
+            runner.run(t)
+        finally:
+            # also needed for failed attempts, e.g. for skipped tracks
+            trackResult.hasErrors = t.hasErrors
+            trackResult.suspiciousFrames = t.suspicious
 
         logger.debug('ripped track')
         logger.debug('test speed %.3f/%.3f seconds',
@@ -619,8 +624,6 @@ class Program:
         trackResult.copycrc = t.copychecksum
         trackResult.peak = t.peak
         trackResult.quality = t.quality
-        trackResult.hasErrors = t.hasErrors
-        trackResult.suspiciousFrames = t.suspicious
         trackResult.testspeed = t.testspeed
         trackResult.copyspeed = t.copyspeed
         # we want rerips to add cumulatively to the time

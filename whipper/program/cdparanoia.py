@@ -232,6 +232,8 @@ class ReadTrackTask(task.Task):
 
     description = "Reading track"
     quality = None  # set at end of reading
+    skips = 0  # set at end of reading
+    suspicious = ()  # set at end of reading
     speed = None
     duration = None  # in seconds
 
@@ -565,15 +567,17 @@ class ReadVerifyTrackTask(task.MultiSeparateTask):
         # FIXME: maybe this kind of try-wrapping to make sure
         # we chain up should be handled by a parent class function ?
         try:
+            # keep the error details even if the rip failed, so that they
+            # can be reported for tracks that end up being skipped
+            reads = (self.tasks[0], self.tasks[2])
+            self.suspicious = sorted(set(reads[0].suspicious or ()) |
+                                     set(reads[1].suspicious or ()))
+            # only skips mean lost data: transport errors are retried
+            self.hasErrors = any(t.skips for t in reads)
             if not self.exception:
                 self.quality = max(self.tasks[0].quality,
                                    self.tasks[2].quality)
                 self.peak = self.tasks[6].peak
-                self.suspicious = sorted(set(self.tasks[0].suspicious) |
-                                         set(self.tasks[2].suspicious))
-                # only skips mean lost data: transport errors are retried
-                self.hasErrors = any(
-                    t.skips for t in (self.tasks[0], self.tasks[2]))
                 logger.debug('peak: %r', self.peak)
                 self.testspeed = self.tasks[0].speed
                 self.copyspeed = self.tasks[2].speed
