@@ -79,6 +79,24 @@ class ErrorTestCase(common.TestCase):
         self.assertEqual(parser.skips, 0)
         self.assertEqual(parser.suspicious, {50})
 
+    def testSuspiciousFramesIncludeOffsetBoundarySectors(self):
+        words_per_frame = 2 * 588
+
+        # A positive fractional offset reads part of the next sector.
+        parser = cdparanoia.ProgressParser(start=100, stop=200, offset=6)
+        parser.parse('##: 6 [skip] @ %d' % (201 * words_per_frame))
+        self.assertEqual(parser.suspicious, {100})
+
+        # A negative fractional offset reads part of the previous sector.
+        parser = cdparanoia.ProgressParser(start=100, stop=200, offset=-6)
+        parser.parse('##: 6 [skip] @ %d' % (99 * words_per_frame))
+        self.assertEqual(parser.suspicious, {0})
+
+        # Whole-sector offsets map callback positions back to output frames.
+        parser = cdparanoia.ProgressParser(start=100, stop=200, offset=588)
+        parser.parse('##: 6 [skip] @ %d' % (101 * words_per_frame))
+        self.assertEqual(parser.suspicious, {0})
+
 
 class VersionTestCase(common.TestCase):
 
