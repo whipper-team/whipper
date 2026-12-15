@@ -1,0 +1,6 @@
+user=whipper-team
+project=whipper
+enhancement-labels=Improvement,Feature
+bug-labels=Bug
+issue-line-labels=Design,Regression,Upstream Bug
+exclude-labels=Duplicate,Rejected,Support,Expected Behaviour
