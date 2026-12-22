@@ -1,4 +1,4 @@
-from subprocess import check_call, CalledProcessError
+from subprocess import PIPE, DEVNULL, CalledProcessError, run
 
 import logging
 logger = logging.getLogger(__name__)
@@ -11,10 +11,9 @@ def encode(infile, outfile):
     Uses ``-f`` because whipper already creates the file.
     """
     try:
-        # TODO: Replace with Popen so that we can catch stderr and write it to
-        # logging
-        check_call(['flac', '--silent', '--verify', '-o', outfile,
-                    '-f', infile])
-    except CalledProcessError:
-        logger.exception('flac failed')
+        run(['flac', '--best', '--silent', '--verify', '-o', outfile, '-f',infile],
+            check=True, text=True, stderr=PIPE, stdout=DEVNULL)
+    except CalledProcessError as e:
+        logger.exception('flac failed:')
+        logger.exception(e.stderr)
         raise
